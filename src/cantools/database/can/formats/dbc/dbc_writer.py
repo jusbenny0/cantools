@@ -516,6 +516,11 @@ def make_signal_names_unique(database: InternalDatabase, shorten_long_names: boo
             short_name = converter.long_to_short[long_name]
             try_remove_attribute(signal.dbc, 'SystemSignalLongSymbol')
 
+            if shorten_long_names and signal.multiplexer_signal is not None:
+                signal.multiplexer_signal = converter.long_to_short.get(
+                    signal.multiplexer_signal,
+                    signal.multiplexer_signal)
+
             if (long_name == short_name) or not shorten_long_names:
                 continue
 
