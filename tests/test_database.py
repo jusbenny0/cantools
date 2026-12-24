@@ -7944,6 +7944,81 @@ BO_ 287 Message01: 1 Vector__XXX
         db = cantools.database.load_file(filename)
         self.assert_dbc_dump(db, filename_dumped)
 
+    @parameterized.expand([
+        ('simple', ''),
+        ('extended', ('SG_MUL_VAL_ 1 Sig_A {0} 0-0, 3-5;\n'
+                      'SG_MUL_VAL_ 1 Sig_B {0} 1-1;\n')),
+    ])
+    def test_long_multiplexer_name_dbc(self, _name, mux_values):
+        """Test that signals refer to the long name of their multiplexer."""
+
+        long_name = 'Multiplexer_with_a_name_of_more_than_32_chars'
+        short_name = 'Multiplexer_with_a_name_of__0000'
+        db = cantools.database.load_string(
+            'VERSION ""\n'
+            'BU_: Node\n'
+            'BO_ 1 Msg: 8 Node\n'
+            f' SG_ {short_name} M : 0|8@1+ (1,0) [0|0] "" Node\n'
+            ' SG_ Sig_A m0 : 8|8@1+ (1,0) [0|0] "" Node\n'
+            ' SG_ Sig_B m1 : 8|16@1+ (1,0) [0|0] "" Node\n'
+            'BA_DEF_ SG_ "SystemSignalLongSymbol" STRING ;\n'
+            'BA_DEF_DEF_ "SystemSignalLongSymbol" "";\n'
+            f'BA_ "SystemSignalLongSymbol" SG_ 1 {short_name} "{long_name}";\n'
+            + mux_values.format(short_name),
+            'dbc')
+        ids_a = [0, 3, 4, 5] if mux_values else [0]
+
+        for shorten in (None, True, False):
+            with self.subTest(shorten_long_names=shorten):
+                if shorten is not None:
+                    dumped = db.as_dbc_string(shorten_long_names=shorten)
+                    loaded = cantools.database.load_string(dumped, 'dbc')
+                else:
+                    loaded = db
+
+                message = loaded.get_message_by_name('Msg')
+                for name, ids in (('Sig_A', ids_a), ('Sig_B', [1])):
+                    signal = message.get_signal_by_name(name)
+                    self.assertEqual(signal.multiplexer_signal, long_name)
+                    self.assertEqual(signal.multiplexer_ids, ids)
+
+                decoded = {long_name: 1, 'Sig_B': 0x0302}
+                encoded = b'\x01\x02\x03\x00\x00\x00\x00\x00'
+                self.assertEqual(message.decode(encoded), decoded)
+                self.assertEqual(message.encode(decoded), encoded)
+
+    def test_long_multiplexer_name_dbc_mux_values(self):
+        """Test that SG_MUL_VAL_ entries use the shortened multiplexer name."""
+
+        long_name = 'Multiplexer_with_a_name_of_more_than_32_chars'
+        db = cantools.database.Database(messages=[
+            cantools.database.can.Message(
+                frame_id=1,
+                name='Msg',
+                length=8,
+                signals=[
+                    cantools.database.can.Signal(
+                        long_name, 0, 8, is_multiplexer=True),
+                    cantools.database.can.Signal(
+                        'Sig', 8, 8,
+                        multiplexer_ids=[0, 1, 2],
+                        multiplexer_signal=long_name),
+                ])
+        ])
+
+        dumped = db.as_dbc_string()
+        self.assertIn(f'SG_MUL_VAL_ 1 Sig {long_name[:32]} 0-2;', dumped)
+
+        # the database itself is not modified
+        self.assertEqual(
+            db.messages[0].get_signal_by_name('Sig').multiplexer_signal,
+            long_name)
+
+        signal = cantools.database.load_string(dumped, 'dbc') \
+            .messages[0].get_signal_by_name('Sig')
+        self.assertEqual(signal.multiplexer_signal, long_name)
+        self.assertEqual(signal.multiplexer_ids, [0, 1, 2])
+
     def test_issue_784_ba_rel_uses_shortened_signal_name(self):
         """Test that BA_REL_ entries use the shortened signal name."""
 

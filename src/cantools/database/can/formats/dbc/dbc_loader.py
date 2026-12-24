@@ -946,13 +946,15 @@ def _load_signals(tokens: list[MatchObject],
 
         signal_name = mux_field[0]
         if multiplexer_signal_name is None:
-            return multiplexer_of_signal.get(signal_name)
-        elif signal_name != multiplexer_signal_name:
-            return multiplexer_signal_name
+            multiplexer_signal_name = multiplexer_of_signal.get(signal_name)
 
         # the multiplexer signal itself is not one of the signals
         # which it multiplexes
-        return None
+        if multiplexer_signal_name is None or signal_name == multiplexer_signal_name:
+            return None
+
+        # signals are referred to by their long names
+        return get_signal_long_name(frame_id_dbc, multiplexer_signal_name)
 
     def get_signal_receivers(receivers: list[str]) -> list[str]:
         if receivers == ['Vector__XXX']:
